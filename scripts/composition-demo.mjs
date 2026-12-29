@@ -39,7 +39,7 @@ for (const [offset, name, color] of [
     dir + '/Counter.stories.tsx',
     `
     import React from 'react';
-    export default { title:'Counter' };
+    export default { title:'Counter', loaders: [async () => { await window.__holdCounterRender; return {}; }] };
     export function Primary(){
       const [count,setCount] = React.useState(0);
       return <div><button style={{background:'${color}',color:'white',border:0,borderRadius:10,padding:24,fontSize:24,width:'100%',cursor:'pointer'}} onClick={()=>setCount(count+1)}>${name} · {count}</button>

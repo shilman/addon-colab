@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { watchComposedHeight } from './composed-height';
+import { watchComposedPreview } from './composed-preview';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -18,10 +18,17 @@ function setup() {
     contentWindow,
   });
   const commit = vi.fn();
-  const stop = watchComposedHeight(frame as unknown as HTMLIFrameElement, commit);
+  const onStatus = vi.fn();
+  const stop = watchComposedPreview(frame as unknown as HTMLIFrameElement, {
+    storyId: 'example--one',
+    refId: 'ocean',
+    timeoutMs: 20000,
+    onStatus,
+    onHeight: commit,
+  });
   const send = (data: unknown, overrides: object = {}) =>
     parent.dispatchEvent(Object.assign(new Event('message'), { origin, source: contentWindow, data, ...overrides }));
-  return { send, commit, stop, frame };
+  return { send, commit, stop, frame, onStatus };
 }
 
 it('only accepts dimensions from the expected origin and iframe', () => {
@@ -79,4 +86,56 @@ it('follows rapid interaction even when the final height repeats a previous one'
   }
   expect(commit.mock.calls.flat()).toEqual([269, 149, 269, 149, 269]);
   stop();
+});
+
+function channel(type: string, arg: unknown) {
+  return { key: 'storybook-channel', refId: 'ocean', event: { type, args: [arg] } };
+}
+
+it('waits for the requested story in this preview, even after load and resize', () => {
+  const { frame, send, onStatus, stop } = setup();
+  const rendered = channel('storyRendered', 'example--one');
+  frame.dispatchEvent(new Event('load'));
+  send({ context: 'iframe.resize', height: 65 });
+  send(rendered, { source: {} });
+  send(rendered, { origin: 'https://other.example' });
+  send({ ...rendered, refId: 'forest' });
+  send({ ...rendered, key: 'other' });
+  send(channel('storyRendered', 'example--two'));
+  send(channel('storyRenderPhaseChanged', { storyId: 'example--two', newPhase: 'errored' }));
+  send({ key: 'storybook-channel', event: { type: 'storyRendered', args: null } });
+  expect(onStatus).not.toHaveBeenCalled();
+  send(JSON.stringify(rendered));
+  vi.advanceTimersByTime(21000);
+  expect(onStatus).toHaveBeenCalledExactlyOnceWith({ kind: 'ready' });
+  stop();
+  send(rendered);
+  expect(onStatus).toHaveBeenCalledTimes(1);
+});
+
+it('reports a stalled render and recovers when the preview eventually renders', () => {
+  const { send, onStatus, stop } = setup();
+  vi.advanceTimersByTime(20000);
+  expect(onStatus).toHaveBeenCalledWith(expect.objectContaining({ kind: 'error', timedOut: true }));
+  send(channel('storyRendered', 'example--one'));
+  expect(onStatus).toHaveBeenLastCalledWith({ kind: 'ready' });
+  stop();
+});
+
+it('reports missing stories and render errors without waiting for the timeout', () => {
+  const { send, onStatus, stop } = setup();
+  send(channel('storyMissing', 'example--one'));
+  expect(onStatus).toHaveBeenLastCalledWith({ kind: 'missing' });
+  send(channel('storyRenderPhaseChanged', { storyId: 'example--one', newPhase: 'errored' }));
+  expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'error' }));
+  vi.advanceTimersByTime(21000);
+  expect(onStatus).toHaveBeenCalledTimes(2);
+  stop();
+});
+
+it('cancels the render timeout when the frame leaves the collection', () => {
+  const { onStatus, stop } = setup();
+  stop();
+  vi.advanceTimersByTime(21000);
+  expect(onStatus).not.toHaveBeenCalled();
 });

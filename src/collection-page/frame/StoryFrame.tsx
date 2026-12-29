@@ -20,7 +20,7 @@ import { addons } from 'storybook/preview-api';
 import { REQUEST_REF, RESOLVED_REF, REFS_CHANGED, type ResolvedRef } from '../../composition';
 import { storyTitle, storyTitleFromId } from './story-title';
 import { StoryFrameView } from './StoryFrameView';
-import { watchComposedHeight } from './composed-height';
+import { watchComposedPreview } from './composed-preview';
 import { stableMeasurement } from './frame-size';
 import { type FrameStatus, hasIframe, readPreviewStatus } from './frame-status';
 import { measureNaturalStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
@@ -189,7 +189,7 @@ function ComposedFrame({
   headerActions,
 }: StoryFrameProps & { refId: string }) {
   const [result, setResult] = useState<ResolvedRef>();
-  const [loaded, setLoaded] = useState<string>();
+  const [status, setStatus] = useState<FrameStatus>({ kind: 'loading' });
   useEffect(() => {
     const channel = addons.getChannel();
     const request = () => channel.emit(REQUEST_REF, { refId, storyId });
@@ -220,21 +220,26 @@ function ComposedFrame({
   measure.current = onMeasure;
   const src = story?.previewHref;
   useLayoutEffect(() => {
+    setStatus({ kind: 'loading' });
     if (!frame.current || !src) return;
-    return watchComposedHeight(frame.current, (next) => {
-      setNatural({ src, height: next });
-      measure.current?.(next, false);
+    return watchComposedPreview(frame.current, {
+      storyId,
+      refId,
+      timeoutMs: LOAD_TIMEOUT_MS,
+      onStatus: setStatus,
+      onHeight(next) {
+        setNatural({ src, height: next });
+        measure.current?.(next, false);
+      },
     });
-  }, [src]);
+  }, [src, storyId, refId]);
   const titles = storyFrameTitles(storyId, story, result?.refTitle || refId);
-  const status: FrameStatus =
+  const displayStatus: FrameStatus =
     result && !result.pending && !story
       ? { kind: 'error', message: 'Composed story unavailable', detail: refId + ' / ' + storyId }
-      : story && loaded === story.previewHref
-        ? { kind: 'ready' }
-        : { kind: 'loading' };
+      : status;
   return (
-    <div data-colab-paint={status.kind === 'loading' ? 'pending' : status.kind}>
+    <div data-colab-paint={displayStatus.kind === 'loading' ? 'pending' : displayStatus.kind}>
       <StoryFrameView
         storyId={storyId}
         title={titles.short}
@@ -244,7 +249,7 @@ function ComposedFrame({
         bodyHeight={storyBodyHeight(height, natural && natural.src === src ? natural.height : estimatedHeight)}
         note={note}
         live={!!story}
-        status={status}
+        status={displayStatus}
         onRemove={onRemove}
         onOpenStory={story ? onOpenStory : undefined}
         onSelect={onSelect}
@@ -259,7 +264,6 @@ function ComposedFrame({
             data-story-frame-iframe=""
             title={titles.full}
             src={story.previewHref}
-            onLoad={() => setLoaded(story.previewHref)}
           />
         )}
       </StoryFrameView>

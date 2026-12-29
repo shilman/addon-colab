@@ -44,6 +44,19 @@ try {
     },
     { times: 1 },
   );
+  // Hold Ocean's loader past iframe load. Forest renders the same story ID independently.
+  await page.addInitScript(
+    (oceanPort) => {
+      if (
+        location.port === oceanPort &&
+        !sessionStorage.counterReleased &&
+        new URLSearchParams(location.search).get('embed') === 'true'
+      ) {
+        window.__holdCounterRender = new Promise((resolve) => (window.__releaseCounter = resolve));
+      }
+    },
+    String(port + 1),
+  );
   await page.goto(url);
   const board = page.frameLocator('#storybook-preview-iframe');
   try {
@@ -88,6 +101,19 @@ try {
       console.log(name, await item(i).locator('iframe').first().getAttribute('src'));
     }
   }
+  const oceanFrame = item(1).frameLocator('iframe[data-story-frame-iframe]');
+  await oceanFrame.locator('body').evaluate(() => {
+    if (document.readyState !== 'complete') return new Promise((resolve) => window.addEventListener('load', resolve));
+  });
+  await item(2).locator('[data-colab-paint="ready"]').waitFor();
+  await item(2).frameLocator('iframe[data-story-frame-iframe]').getByText('Forest · 0').waitFor();
+  assert.equal(await item(1).locator('[data-colab-paint]').getAttribute('data-colab-paint'), 'pending');
+  await oceanFrame.locator('body').evaluate(() => {
+    sessionStorage.counterReleased = 'yes';
+    window.__releaseCounter();
+  });
+  await item(1).locator('[data-colab-paint="ready"]').waitFor();
+  console.log('Waited for Ocean to render independently of iframe load and Forest');
   await verify();
   const frameHeight = (i) =>
     item(i)

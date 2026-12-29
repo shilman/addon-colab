@@ -1,9 +1,33 @@
+import { STORY_MISSING, STORY_RENDERED, STORY_RENDER_PHASE_CHANGED } from 'storybook/internal/core-events';
+import type { FrameStatus } from './frame-status';
 import { MAX_STORY_HEIGHT, MIN_STORY_HEIGHT } from '../../collection-file';
 import { stableMeasurement } from './frame-size';
 
-/** Storybook's embed preview sends dimensions in CSS pixels, including body padding. */
-export function watchComposedHeight(frame: HTMLIFrameElement, commit: (height: number) => void) {
+/** Only the nested preview knows when its story has rendered. Load and resize can both precede it. */
+export function watchComposedPreview(
+  frame: HTMLIFrameElement,
+  {
+    storyId,
+    refId,
+    timeoutMs,
+    onStatus,
+    onHeight,
+  }: {
+    storyId: string;
+    refId: string;
+    timeoutMs: number;
+    onStatus: (status: FrameStatus) => void;
+    onHeight: (height: number) => void;
+  },
+) {
   const origin = new URL(frame.src).origin;
+  const timeout = setTimeout(() => {
+    onStatus({ kind: 'error', message: 'The story took too long to load', detail: '', timedOut: true });
+  }, timeoutMs);
+  function report(status: FrameStatus) {
+    clearTimeout(timeout);
+    onStatus(status);
+  }
   let latest: number | null = null;
   let applied: number | undefined;
   let previousViewport: number | undefined;
@@ -12,7 +36,7 @@ export function watchComposedHeight(frame: HTMLIFrameElement, commit: (height: n
     () => latest,
     (height) => {
       applied = height;
-      commit(height);
+      onHeight(height);
     },
   );
   function receive(event: MessageEvent) {
@@ -24,6 +48,18 @@ export function watchComposedHeight(frame: HTMLIFrameElement, commit: (height: n
       } catch {
         return;
       }
+    }
+    if (data?.key === 'storybook-channel') {
+      if (data.refId != null && data.refId !== refId) return;
+      const event = data.event;
+      if (!Array.isArray(event?.args)) return;
+      const [arg] = event.args;
+      if (event.type === STORY_RENDERED && arg === storyId) report({ kind: 'ready' });
+      if (event.type === STORY_MISSING && arg === storyId) report({ kind: 'missing' });
+      if (event.type === STORY_RENDER_PHASE_CHANGED && arg?.storyId === storyId && arg.newPhase === 'errored') {
+        report({ kind: 'error', message: 'Composed story failed to render', detail: refId + ' / ' + storyId });
+      }
+      return;
     }
     if (data?.context !== 'iframe.resize' || !Number.isFinite(data.height) || data.height <= 0) return;
     // Only a change in the iframe viewport to our last applied height can
@@ -44,6 +80,7 @@ export function watchComposedHeight(frame: HTMLIFrameElement, commit: (height: n
   frame.addEventListener('load', request);
   request();
   return () => {
+    clearTimeout(timeout);
     measurement.dispose();
     window.removeEventListener('message', receive);
     frame.removeEventListener('load', request);
