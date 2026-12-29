@@ -23,7 +23,7 @@ interface Context {
 export function viewportToApply(item: StoryItem, { own, collection, options }: Context): ViewportChoice | null {
   const resolved = resolveStoryViewport({
     item: item.viewport,
-    story: own.get(item.storyId) ?? undefined,
+    story: item.refId ? undefined : (own.get(item.storyId) ?? undefined),
     collection,
     options,
   });
@@ -41,7 +41,7 @@ export function rendersEverywhere(
   { own, collection, options }: Context,
 ): boolean {
   return items.every((item) => {
-    const story = own.get(item.storyId) ?? undefined;
+    const story = item.refId ? undefined : (own.get(item.storyId) ?? undefined);
     const now = resolveStoryViewport({ item: item.viewport, story, collection, options });
     const after = resolveStoryViewport({ story, collection: choice ?? undefined, options });
     return now.width === after.width && now.global === after.global;

@@ -108,6 +108,8 @@ export const storySectionSchema = z.object({ id, name: sectionNameSchema });
 export const storyItemSchema = z.object({
   id,
   storyId: z.string().min(1),
+  /** Composition key in the host Storybook. Omit for local stories. */
+  refId: z.string().trim().min(1).optional(),
   note: itemNoteSchema.optional(),
   /** This story's viewport, overriding its own and the collection's. Absent: the story's default. */
   viewport: viewportChoiceSchema.optional(),
@@ -434,8 +436,8 @@ export function addStoryItems(
   index?: number,
   sections: readonly StorySection[] = [],
 ): { collection: CollectionFile; items: StoryItem[] } {
-  const items = inputs.map(({ id: itemId, storyId, note, viewport, position, sectionId }) =>
-    dropUndefined({ id: itemId ?? createId('item'), storyId, note, viewport, position, sectionId }),
+  const items = inputs.map(({ id: itemId, storyId, refId, note, viewport, position, sectionId }) =>
+    dropUndefined({ id: itemId ?? createId('item'), storyId, refId, note, viewport, position, sectionId }),
   );
   const taken = new Set(collection.items.map((item) => item.id));
   for (const item of items) {
@@ -779,7 +781,7 @@ export interface StoryInCollection {
  * threads about it. Threads match by the story id in their anchor, so those whose item was removed count.
  */
 export function storyInCollection(collection: CollectionFile, storyId: string): StoryInCollection | undefined {
-  const itemIds = collection.items.filter((item) => item.storyId === storyId).map((item) => item.id);
+  const itemIds = collection.items.filter((item) => !item.refId && item.storyId === storyId).map((item) => item.id);
   const threads = collection.threads.filter((thread) => anchoredStoryId(thread.anchor) === storyId);
   if (!itemIds.length && !threads.length) return undefined;
   return { id: collection.id, name: collection.name, itemIds, threads };

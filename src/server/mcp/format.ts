@@ -69,6 +69,7 @@ export type MatchLookup = (collectionId: string, threadId: string) => ThreadMatc
 export type PinMatch = ThreadMatch | { state: 'unchecked' };
 
 interface StorySummary {
+  refId?: string;
   itemId: string;
   storyId: string;
   /** From the story index; absent when the story is not in it. */
@@ -173,12 +174,13 @@ const inCollection = (collection: CollectionFile, itemId: string) =>
   collection.items.some((item) => item.id === itemId);
 
 function summarizeStory(item: CollectionFile['items'][number], context: FormatContext): StorySummary {
-  const story = context.lookup(item.storyId);
+  const story = item.refId ? undefined : context.lookup(item.storyId);
   return {
     itemId: item.id,
     storyId: item.storyId,
+    ...(item.refId ? { refId: item.refId } : {}),
     ...(story ? { title: story.title, storyName: story.name, storyFile: story.importPath } : {}),
-    ...(!story && context.indexAvailable !== false ? { missing: true as const } : {}),
+    ...(!item.refId && !story && context.indexAvailable !== false ? { missing: true as const } : {}),
     ...(item.note ? { note: item.note } : {}),
     ...(item.viewport ? { viewport: viewportValue(item.viewport) } : {}),
     ...(item.position ? { position: { x: item.position.x, y: item.position.y } } : {}),

@@ -72,7 +72,7 @@ import { styled, useTheme } from 'storybook/theming/emotion';
 
 import { CHROME_HIDDEN_ATTRIBUTE, COLLECTION_CHROME } from '../../chrome-shortcut';
 import { useCanvasGuide } from '../../guidance/use-canvas-guide';
-import { STORY_DRAG_EVENT, STORY_DRAG_TYPE } from '../../constants';
+import { STORY_DRAG_EVENT, STORY_DRAG_TYPE, STORY_REF_DRAG_TYPE } from '../../constants';
 import {
   DEFAULT_VIEWPORT_OPTIONS,
   type ViewportOption,
@@ -438,7 +438,7 @@ function AgentAnnouncer({
     before.current = presence;
     if (last === presence) return;
     const news = agentAnnouncement(last, presence, (storyId) =>
-      items.some((item) => item.storyId === storyId) ? storyFrameTitles(storyId).short : undefined,
+      items.some((item) => !item.refId && item.storyId === storyId) ? storyFrameTitles(storyId).short : undefined,
     );
     // Emptied once the agent is gone, so the same work is said again next time.
     if (news || !presence.size) setText(news ?? '');
@@ -675,7 +675,7 @@ const CollectionItem = memo(function CollectionItem({
   readOnly,
   presence,
 }: CollectionItemProps) {
-  const titles = storyFrameTitles(item.storyId);
+  const titles = storyFrameTitles(item.storyId, undefined, item.refId);
   const title = titles.full;
   const openCount = threads?.filter((thread) => thread.status === 'open').length ?? 0;
   const ref = useRef<HTMLDivElement>(null);
@@ -734,6 +734,7 @@ const CollectionItem = memo(function CollectionItem({
       data-colab-item={item.id}
       data-colab-has-draft={draft?.text.trim() ? '' : undefined}
       data-colab-item-story={item.storyId}
+      data-colab-item-ref={item.refId}
       data-moving={moving ? '' : undefined}
       data-read-only={readOnly ? '' : undefined}
       data-colab-agent={presence ? '' : undefined}
@@ -808,6 +809,7 @@ const CollectionItem = memo(function CollectionItem({
     >
       <StoryFrame
         itemId={item.id}
+        refId={item.refId}
         storyId={item.storyId}
         width={previewWidth ?? width}
         height={previewHeight ?? item.height}
@@ -1139,7 +1141,7 @@ function LoadedPage({
   const frameGlobals = useMemo(() => frameGlobalsParam(globals), [globals]);
   const viewportMap = viewports?.options;
   const options = useMemo(() => (viewportMap ? viewportOptions(viewportMap) : DEFAULT_VIEWPORT_OPTIONS), [viewportMap]);
-  const storyIds = useMemo(() => items.map((item) => item.storyId), [items]);
+  const storyIds = useMemo(() => items.filter((item) => !item.refId).map((item) => item.storyId), [items]);
   const agentPresence = useAgentPresence(channel, !readOnly);
   const own = useStoryViewports(storyIds, viewports?.initialGlobal);
   // Canvas: widths tried with the width handle, in this tab only.
@@ -1179,7 +1181,7 @@ function LoadedPage({
   const frames = useMemo(() => {
     const next = new Map<string, ItemViewport>();
     const context = { own, collection: collectionChoice, options };
-    const fromStoryFile = items.filter((item) => own.get(item.storyId)).length;
+    const fromStoryFile = items.filter((item) => !item.refId && own.get(item.storyId)).length;
     // Stories at the same viewport share the answer.
     const everywhere = new Map<string, boolean>();
     const autoEverywhere = rendersEverywhere(null, items, context);
@@ -1205,7 +1207,7 @@ function LoadedPage({
   function frameFor(
     item: StoryItem,
   ): Omit<ItemViewport, 'applyLabel' | 'appliedEverywhere' | 'autoEverywhere' | 'fromStoryFile'> {
-    const story = own.get(item.storyId);
+    const story = item.refId ? null : own.get(item.storyId);
     const resolved = resolveStoryViewport({
       item: item.viewport,
       story: story ?? undefined,
@@ -1213,10 +1215,14 @@ function LoadedPage({
       options,
     });
     const fallback = resolveStoryViewport({ story: story ?? undefined, collection: collectionChoice, options });
-    const sizeKey = frameSizeKey(collection.id, item.id, item.storyId);
+    const sizeKey = frameSizeKey(
+      collection.id,
+      item.id,
+      item.refId ? JSON.stringify([item.refId, item.storyId]) : item.storyId,
+    );
     const width = resolved.width ?? STORY_WIDTH;
     const path = storyFrameUrl(item.storyId, { viewport: resolved.global, globals: frameGlobals });
-    const signed = overviewFrame(path, width);
+    const signed = item.refId ? undefined : overviewFrame(path, width);
     // Never persist user globals. A signed render carries its own intrinsic
     // geometry across all collections. Ordinary hints are per item + viewport.
     const hintKey = frameGlobals ? undefined : sizeKey + JSON.stringify([width, resolved.global]);
@@ -1361,7 +1367,7 @@ function LoadedPage({
   useEffect(() => history.current.clear(), [collection.id]);
   const titleOf = (itemId: string) => {
     const item = byId.get(itemId)?.item;
-    return item ? storyFrameTitles(item.storyId).short : 'story';
+    return item ? storyFrameTitles(item.storyId, undefined, item.refId).short : 'story';
   };
   const layoutNow = (): Layout => ({
     collection: {
@@ -1558,7 +1564,7 @@ function LoadedPage({
     else if (changes.size > 0) void savePositions(changes, { fromReflow: true });
   });
 
-  const dropStory = async (storyId: string, client: Point) => {
+  const dropStory = async (storyId: string, client: Point, refId?: string) => {
     if (isCollectionStoryId(storyId)) {
       setNotice({ tone: 'error', message: "A collection can't be added to a collection. Drag a story instead." });
       return;
@@ -1571,7 +1577,7 @@ function LoadedPage({
     try {
       await requestCollection(channel, 'addItems', {
         collectionId: collection.id,
-        items: [{ storyId, position, ...(sectionId ? { sectionId } : {}) }],
+        items: [{ storyId, refId, position, ...(sectionId ? { sectionId } : {}) }],
       });
     } catch (error) {
       fail("Couldn't add the story", error);
@@ -1848,7 +1854,7 @@ function LoadedPage({
   const actions = useRef<ItemActions | null>(null);
   actions.current = {
     remove: (item) => {
-      const title = storyFrameTitles(item.storyId).short;
+      const title = storyFrameTitles(item.storyId, undefined, item.refId).short;
       apply((current) => removeStoryItem(current, item.id).collection);
       const collectionId = collection.id;
       requestCollection(channel, 'removeItem', { collectionId, itemId: item.id }).then(
@@ -1905,7 +1911,12 @@ function LoadedPage({
       );
     },
     openStory: (item) => {
-      const open: OpenFromCollection = { collectionId: collection.id, itemId: item.id, storyId: item.storyId };
+      const open: OpenFromCollection = {
+        collectionId: collection.id,
+        itemId: item.id,
+        storyId: item.storyId,
+        refId: item.refId,
+      };
       channel.emit(OPEN_FROM_COLLECTION, open);
     },
     select: (itemId, toggle) => {
@@ -1918,7 +1929,7 @@ function LoadedPage({
       const item = itemId ? byId.get(itemId)?.item : undefined;
       if (item) {
         const keys = readOnly ? 'Escape deselects' : 'Delete removes it, Escape deselects';
-        setAnnouncement(`${storyFrameTitles(item.storyId).short} selected. ${keys}`);
+        setAnnouncement(`${storyFrameTitles(item.storyId, undefined, item.refId).short} selected. ${keys}`);
       }
     },
     pressHeader: (itemId, event) => {
@@ -1954,7 +1965,9 @@ function LoadedPage({
       void savePositions(new Map([[itemId, next]]), {
         undo: { label: `Move ${titleOf(itemId)}`, merge: `nudge:${itemId}` },
       });
-      setAnnouncement(`${storyFrameTitles(item.storyId).short} moved to x ${next.x}, y ${next.y}`);
+      setAnnouncement(
+        `${storyFrameTitles(item.storyId, undefined, item.refId).short} moved to x ${next.x}, y ${next.y}`,
+      );
       // Keep it in view (the canvas pans; the page never scrolls), once it has been drawn there.
       requestAnimationFrame(() => {
         const element = pageRef.current?.querySelector(`[data-colab-item="${CSS.escape(itemId)}"]`);
@@ -2044,7 +2057,12 @@ function LoadedPage({
       event.preventDefault();
       reset();
       const storyId = event.dataTransfer!.getData(STORY_DRAG_TYPE).trim();
-      if (storyId) void latest.current.dropStory(storyId, { x: event.clientX, y: event.clientY });
+      if (storyId)
+        void latest.current.dropStory(
+          storyId,
+          { x: event.clientX, y: event.clientY },
+          event.dataTransfer!.getData(STORY_REF_DRAG_TYPE).trim() || undefined,
+        );
     };
 
     page.addEventListener('dragover', onDragOver);
@@ -2139,7 +2157,7 @@ function LoadedPage({
     },
     pressPreview: (id, toggle, inspect, frozen) => {
       actions.current?.select(id, toggle);
-      if (inspect) {
+      if (inspect && !byId.get(id)?.item.refId) {
         // The explicit I shortcut can inspect an already interactive Auto frame
         // without replacing its document or running an authored play function.
         const alreadyLive = storyFor(id)?.querySelector('[data-story-frame-live]');
@@ -2400,7 +2418,7 @@ function LoadedPage({
         reveal={openItem === id && reveal?.id === openId ? reveal.n : null}
         commentActions={commentActions}
         readOnly={readOnly}
-        presence={agentPresence.get(item.storyId)}
+        presence={item.refId ? undefined : agentPresence.get(item.storyId)}
       />
     );
   };

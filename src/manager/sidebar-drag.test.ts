@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { STORY_DRAG_TYPE } from '../constants';
+import { STORY_DRAG_TYPE, STORY_REF_DRAG_TYPE } from '../constants';
 import { DRAGGABLE_MARK, draggableStoryId, installSidebarDrag } from './sidebar-drag';
 
 /** A stand-in for a sidebar row: only `dataset` is read. */
@@ -40,10 +40,16 @@ describe('draggableStoryId', () => {
     expect(draggableStoryId(row({ nodetype: 'story', itemId: 'odd-collection--story' }), api)).toBeUndefined();
   });
 
-  it('rejects stories of composed Storybooks and unknown ids', () => {
+  it('looks up a composed story in its own index', () => {
+    const getData = vi.fn(api.getData);
     expect(
-      draggableStoryId(row({ nodetype: 'story', itemId: 'example-button--primary', refId: 'design-system' }), api),
-    ).toBeUndefined();
+      draggableStoryId(row({ nodetype: 'story', itemId: 'example-button--primary', refId: 'design-system' }), {
+        getData,
+      }),
+    ).toBe('example-button--primary');
+    expect(getData).toHaveBeenCalledWith('example-button--primary', 'design-system');
+  });
+  it('rejects unknown ids', () => {
     expect(draggableStoryId(row({ nodetype: 'story', itemId: 'missing--story' }), api)).toBeUndefined();
     const throwing = {
       getData: () => {
@@ -225,10 +231,24 @@ describe('installSidebarDrag', () => {
     expect(selectStory).not.toHaveBeenCalled();
     fire('click', label);
     expect(selectStory).toHaveBeenCalledTimes(1);
-    expect(selectStory).toHaveBeenCalledWith('example-button--primary');
+    expect(selectStory).toHaveBeenCalledWith('example-button--primary', undefined);
     // A second click without a new press (a synthetic or keyboard click) is left to Storybook.
     fire('click', label);
     expect(selectStory).toHaveBeenCalledTimes(1);
+  });
+
+  it('carries the same ref on drag and click', () => {
+    const row = storyRow();
+    row.dataset.refId = 'ocean';
+    const { press, fire, selectStory, dataTransfer } = install([row]);
+    press(row);
+    fire('click', row);
+    expect(selectStory).toHaveBeenCalledWith('example-button--primary', 'ocean');
+    const transfer = dataTransfer();
+    press(row);
+    fire('dragstart', row, { dataTransfer: transfer });
+    expect(transfer.data.get(STORY_REF_DRAG_TYPE)).toBe('ocean');
+    expect(transfer.data.get(STORY_DRAG_TYPE)).toBe('example-button--primary');
   });
 
   it('press then drag carries the story id and does not navigate', () => {

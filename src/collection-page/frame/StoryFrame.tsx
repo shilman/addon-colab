@@ -16,6 +16,8 @@
  */
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { addons } from 'storybook/preview-api';
+import { REQUEST_REF, RESOLVED_REF, REFS_CHANGED, type ResolvedRef } from '../../composition';
 import { storyTitle, storyTitleFromId } from './story-title';
 import { StoryFrameView } from './StoryFrameView';
 import { stableMeasurement } from './frame-size';
@@ -46,6 +48,7 @@ export function storyBodyHeight(height: number | undefined, measured: number | u
 
 interface StoryFrameProps {
   itemId?: string;
+  refId?: string;
   requireReal?: boolean;
   activeComment?: boolean;
   parkOverview?: boolean;
@@ -148,14 +151,104 @@ function lookupStory(storyId: string): IndexEntry | undefined {
 }
 
 /** The titles a frame shows for a story: from `story` or the preview's index, else made from the id. */
-export function storyFrameTitles(storyId: string, story?: { title: string; name: string }) {
+export function storyFrameTitles(storyId: string, story?: { title: string; name: string }, refId?: string) {
+  if (refId) {
+    const titles = story ? storyTitle(story) : storyTitleFromId(storyId);
+    return { short: refId + ' · ' + titles.short, full: refId + ' · ' + titles.full };
+  }
   const entry = story ?? lookupStory(storyId);
   return entry ? storyTitle(entry) : storyTitleFromId(storyId);
 }
 
 const SCROLL_STYLE_ID = 'colab-story-frame-scroll';
 
-export function StoryFrame({
+export function StoryFrame(props: StoryFrameProps) {
+  return props.refId ? (
+    <ComposedFrame key={JSON.stringify([props.refId, props.storyId])} {...props} refId={props.refId} />
+  ) : (
+    <LocalFrame {...props} />
+  );
+}
+
+// Composed previews may be cross-origin. Keep them live at an explicit height,
+// without accessing their DOM for measurement, freezing, inspection or pins.
+function ComposedFrame({
+  storyId,
+  refId,
+  width,
+  height,
+  estimatedHeight,
+  note,
+  onRemove,
+  onOpenStory,
+  onSelect,
+  selected,
+  controls,
+  headerActions,
+}: StoryFrameProps & { refId: string }) {
+  const [result, setResult] = useState<ResolvedRef>();
+  const [loaded, setLoaded] = useState<string>();
+  useEffect(() => {
+    const channel = addons.getChannel();
+    const request = () => channel.emit(REQUEST_REF, { refId, storyId });
+    const timeout = setTimeout(
+      () => setResult((current) => (current?.story ? current : { storyId, refId })),
+      LOAD_TIMEOUT_MS,
+    );
+    const receive = (answer: ResolvedRef) => {
+      if (answer.refId === refId && answer.storyId === storyId) setResult(answer);
+    };
+    channel.on(RESOLVED_REF, receive);
+    channel.on(REFS_CHANGED, request);
+    request();
+    return () => {
+      clearTimeout(timeout);
+      channel.off(RESOLVED_REF, receive);
+      channel.off(REFS_CHANGED, request);
+    };
+  }, [storyId, refId]);
+  const story = result?.story;
+  const titles = storyFrameTitles(storyId, story, refId);
+  const status: FrameStatus =
+    result && !result.pending && !story
+      ? { kind: 'error', message: 'Composed story unavailable', detail: refId + ' / ' + storyId }
+      : story && loaded === story.previewHref
+        ? { kind: 'ready' }
+        : { kind: 'loading' };
+  return (
+    <div data-colab-paint={status.kind === 'loading' ? 'pending' : status.kind}>
+      <StoryFrameView
+        storyId={storyId}
+        title={titles.short}
+        fullTitle={titles.full}
+        href={story?.managerHref ?? '#'}
+        width={width}
+        bodyHeight={storyBodyHeight(height, estimatedHeight)}
+        note={note}
+        live={!!story}
+        status={status}
+        onRemove={onRemove}
+        onOpenStory={story ? onOpenStory : undefined}
+        onSelect={onSelect}
+        selected={selected}
+        controls={controls}
+        headerActions={headerActions}
+      >
+        {story && (
+          <iframe
+            key={story.previewHref}
+            data-story-frame-iframe=""
+            title={titles.full}
+            src={story.previewHref}
+            onLoad={() => setLoaded(story.previewHref)}
+          />
+        )}
+      </StoryFrameView>
+    </div>
+  );
+}
+
+function LocalFrame({
   itemId,
   requireReal = false,
   activeComment = false,

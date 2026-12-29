@@ -3,7 +3,8 @@ export const ADDON_ID = 'addon-colab';
 /** The Comments panel on story pages. */
 export const COMMENTS_PANEL_ID = `${ADDON_ID}/comments`;
 
-/** The drag data type a sidebar story row carries (set in the manager, read on the collection page); the value is the story id. */
+/** Sidebar drag data. The story id is always present and only composed rows carry a ref. */
+export const STORY_REF_DRAG_TYPE = 'application/x-colab-ref';
 export const STORY_DRAG_TYPE = 'application/x-storybook-story';
 
 /**

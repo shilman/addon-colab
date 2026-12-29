@@ -6,8 +6,9 @@ import {
   STORY_INDEX_INVALIDATED,
   STORY_SPECIFIED,
 } from 'storybook/internal/core-events';
-import { addons, types } from 'storybook/manager-api';
+import { addons, types, useStorybookState } from 'storybook/manager-api';
 
+import { REQUEST_REF, RESOLVED_REF, REFS_CHANGED, resolveRef, type RefStory } from './composition';
 import { type ChannelLike, onCollectionChanged } from './channel';
 import { ADDON_ID, COLLECTION_RETARGET, COMMENTS_PANEL_ID } from './constants';
 import { isCollectionStoryId } from './collection-entry';
@@ -40,6 +41,10 @@ const previewIframe = () => document.querySelector<HTMLIFrameElement>('#storyboo
 
 /** Installs the manager shortcut and lets the collection menu open its dialogs without native chrome. */
 function WithCollectionManager({ children }: { children?: React.ReactNode }) {
+  const { refs } = useStorybookState();
+  React.useEffect(() => {
+    addons.getChannel().emit(REFS_CHANGED);
+  }, [refs]);
   return (
     <>
       {children}
@@ -63,6 +68,7 @@ installCollectionIcons();
 
 addons.register(ADDON_ID, (api) => {
   const channel = addons.getChannel();
+  channel.on(REQUEST_REF, (target: RefStory) => channel.emit(RESOLVED_REF, resolveRef(api, target)));
   installManagerChrome(channel);
   // The preview receives the selection asynchronously. If the user changes
   // their mind during a handoff, veto the abandoned reveal before the next
