@@ -20,6 +20,7 @@ import { addons } from 'storybook/preview-api';
 import { REQUEST_REF, RESOLVED_REF, REFS_CHANGED, type ResolvedRef } from '../../composition';
 import { storyTitle, storyTitleFromId } from './story-title';
 import { StoryFrameView } from './StoryFrameView';
+import { watchComposedHeight } from './composed-height';
 import { stableMeasurement } from './frame-size';
 import { type FrameStatus, hasIframe, readPreviewStatus } from './frame-status';
 import { measureNaturalStoryHeight, storyFrameUrl, storyManagerUrl } from './frame-url';
@@ -170,14 +171,15 @@ export function StoryFrame(props: StoryFrameProps) {
   );
 }
 
-// Composed previews may be cross-origin. Keep them live at an explicit height,
-// without accessing their DOM for measurement, freezing, inspection or pins.
+// Cross-origin previews report their height over postMessage. Keep them live
+// without accessing their DOM for freezing, inspection or pins.
 function ComposedFrame({
   storyId,
   refId,
   width,
   height,
   estimatedHeight,
+  onMeasure,
   note,
   onRemove,
   onOpenStory,
@@ -208,6 +210,18 @@ function ComposedFrame({
     };
   }, [storyId, refId]);
   const story = result?.story;
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [natural, setNatural] = useState<{ src: string; height: number }>();
+  const measure = useRef(onMeasure);
+  measure.current = onMeasure;
+  const src = story?.previewHref;
+  useLayoutEffect(() => {
+    if (!frame.current || !src) return;
+    return watchComposedHeight(frame.current, (next) => {
+      setNatural({ src, height: next });
+      measure.current?.(next, false);
+    });
+  }, [src]);
   const titles = storyFrameTitles(storyId, story, refId);
   const status: FrameStatus =
     result && !result.pending && !story
@@ -223,7 +237,7 @@ function ComposedFrame({
         fullTitle={titles.full}
         href={story?.managerHref ?? '#'}
         width={width}
-        bodyHeight={storyBodyHeight(height, estimatedHeight)}
+        bodyHeight={storyBodyHeight(height, natural && natural.src === src ? natural.height : estimatedHeight)}
         note={note}
         live={!!story}
         status={status}
@@ -237,6 +251,7 @@ function ComposedFrame({
         {story && (
           <iframe
             key={story.previewHref}
+            ref={frame}
             data-story-frame-iframe=""
             title={titles.full}
             src={story.previewHref}

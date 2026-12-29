@@ -36,7 +36,8 @@ for (const [offset, name, color] of [
     export default { title:'Counter' };
     export function Primary(){
       const [count,setCount] = React.useState(0);
-      return <button style={{background:'${color}',color:'white',border:0,borderRadius:10,padding:24,fontSize:24,width:'100%',cursor:'pointer'}} onClick={()=>setCount(count+1)}>${name} · {count}</button>
+      return <div><button style={{background:'${color}',color:'white',border:0,borderRadius:10,padding:24,fontSize:24,width:'100%',cursor:'pointer'}} onClick={()=>setCount(count+1)}>${name} · {count}</button>
+      {count%2===1 && <div style={{height:'max(120px, 600px - 100vw)',display:'grid',placeItems:'center',font:'18px system-ui',color:'${color}'}}>Click again to collapse</div>}</div>
     }
     export const Secondary = () => <div>${name}</div>;
   `,

@@ -62,10 +62,56 @@ try {
     }
   }
   await verify();
+  const frameHeight = (i) =>
+    item(i)
+      .locator('iframe[data-story-frame-iframe]')
+      .evaluate((frame) => frame.offsetHeight);
+  const ocean = item(1).frameLocator('iframe[data-story-frame-iframe]').getByRole('button');
+  async function checkHeights() {
+    await page.waitForTimeout(500);
+    const small = await frameHeight(1);
+    const large = await frameHeight(2);
+    console.log('Collapsed and expanded heights', small, large);
+    assert.equal(large - small, 120);
+    await ocean.click();
+    await page.waitForTimeout(500);
+    assert.equal(await frameHeight(1), large);
+    assert.equal(await frameHeight(2), large);
+    await ocean.click();
+    await page.waitForTimeout(500);
+    assert.equal(await frameHeight(1), small);
+    assert.equal(await frameHeight(2), large);
+    assert.ok(read().items.every((item) => item.height === undefined));
+    return { small, large };
+  }
+  await checkHeights();
   await arrange(board, 'columns');
   await page.waitForTimeout(700);
   await page.reload();
   await verify();
+  const { small, large } = await checkHeights();
+  const handle = item(1).locator('[data-colab-height-handle]');
+  await handle.press('Shift+ArrowDown');
+  await page.waitForTimeout(900);
+  const fixed = read().items.find((item) => item.refId === 'ocean').height;
+  assert.equal(fixed, small + 50);
+  await ocean.click();
+  await page.waitForTimeout(500);
+  assert.equal(await frameHeight(1), fixed);
+  await handle.press('Home');
+  await page.waitForTimeout(900);
+  assert.equal(await frameHeight(1), large);
+  assert.equal(read().items.find((item) => item.refId === 'ocean').height, undefined);
+  console.log('Manual height held at', fixed, 'and Fit restored', large);
+  const widthHandle = item(1).locator('[data-colab-width-handle]');
+  await widthHandle.press('Shift+ArrowLeft');
+  await page.waitForTimeout(900);
+  assert.equal(await frameHeight(1), large + 50);
+  await widthHandle.press('Shift+ArrowRight');
+  await page.waitForTimeout(900);
+  assert.equal(await frameHeight(1), large);
+  console.log('Responsive height followed the frame width in both directions');
+  await ocean.click();
   for (const ref of refs) {
     const row = page.locator('[data-ref-id="' + ref + '"][data-item-id="counter"]');
     if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
