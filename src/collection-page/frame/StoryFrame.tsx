@@ -193,12 +193,16 @@ function ComposedFrame({
   useEffect(() => {
     const channel = addons.getChannel();
     const request = () => channel.emit(REQUEST_REF, { refId, storyId });
-    const timeout = setTimeout(
-      () => setResult((current) => (current?.story ? current : { storyId, refId })),
-      LOAD_TIMEOUT_MS,
-    );
+    let expired = false;
+    const timeout = setTimeout(() => {
+      expired = true;
+      setResult((current) => (current?.story ? current : { storyId, refId }));
+    }, LOAD_TIMEOUT_MS);
     const receive = (answer: ResolvedRef) => {
-      if (answer.refId === refId && answer.storyId === storyId) setResult(answer);
+      if (answer.refId !== refId || answer.storyId !== storyId) return;
+      // Preserve a working frame through a temporary index loss. Late
+      // successful discovery can still recover a timed-out frame.
+      setResult((current) => (answer.pending && (expired || current?.story) ? current : answer));
     };
     channel.on(RESOLVED_REF, receive);
     channel.on(REFS_CHANGED, request);
@@ -222,7 +226,7 @@ function ComposedFrame({
       measure.current?.(next, false);
     });
   }, [src]);
-  const titles = storyFrameTitles(storyId, story, refId);
+  const titles = storyFrameTitles(storyId, story, result?.refTitle || refId);
   const status: FrameStatus =
     result && !result.pending && !story
       ? { kind: 'error', message: 'Composed story unavailable', detail: refId + ' / ' + storyId }

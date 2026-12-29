@@ -66,20 +66,53 @@ it('distinguishes pending indexes from missing stories, docs and collections', (
   }
   expect(spies.getStoryHrefs).not.toHaveBeenCalled();
 });
-it('rechecks only still-pending public refs once and can cancel before startup finishes', async () => {
+it('rechecks only still-pending refs and can cancel before startup finishes', async () => {
   vi.useFakeTimers();
   const { api, refs, ref, spies } = setup();
   const pending = { ...ref, id: 'forest' };
   delete pending.index;
   Object.assign(refs, {
     forest: pending,
-    private: { ...pending, type: 'unknown' },
+    down: { ...pending, type: 'auto-inject' },
     failed: { ...pending, indexError: new Error() },
-    slow: { ...pending },
+    slow: { ...pending, id: 'slow' },
   });
-  recoverPendingRefs(api)();
-  recoverPendingRefs(api);
+  const attempts = new Map<string, number>();
+  recoverPendingRefs(api, attempts)();
+  recoverPendingRefs(api, attempts);
   refs.slow!.index = {};
   await vi.runAllTimersAsync();
   expect(spies.checkRef).toHaveBeenCalledExactlyOnceWith(pending);
+});
+
+it.each(['unknown', 'server-checked'] as const)(
+  'recovers a late index wipe for %s with a bounded budget',
+  async (type) => {
+    vi.useFakeTimers();
+    const { api, ref, spies } = setup();
+    ref.type = type;
+    const attempts = new Map<string, number>();
+    recoverPendingRefs(api, attempts);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(spies.checkRef).not.toHaveBeenCalled();
+    delete ref.index;
+    for (let i = 0; i < 4; i++) {
+      recoverPendingRefs(api, attempts);
+      await vi.runAllTimersAsync();
+    }
+    expect(spies.checkRef).toHaveBeenCalledTimes(2);
+    ref.index = {};
+    expect(resolveRef(api, target).story).toBeDefined();
+  },
+);
+
+it('keeps an unavailable configured project distinct from pending discovery', () => {
+  const { api, ref, spies } = setup();
+  delete ref.index;
+  ref.type = 'auto-inject';
+  expect(resolveRef(api, target)).toEqual(target);
+  ref.type = 'unknown';
+  ref.indexError = new Error('offline');
+  expect(resolveRef(api, target)).toEqual(target);
+  expect(spies.getData).not.toHaveBeenCalled();
 });

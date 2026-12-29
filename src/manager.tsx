@@ -43,10 +43,11 @@ const previewIframe = () => document.querySelector<HTMLIFrameElement>('#storyboo
 function WithCollectionManager({ children }: { children?: React.ReactNode }) {
   const { refs } = useStorybookState();
   const api = useStorybookApi();
-  React.useEffect(() => recoverPendingRefs(api), [api]);
+  const attempts = React.useRef(new Map<string, number>());
   React.useEffect(() => {
     addons.getChannel().emit(REFS_CHANGED);
-  }, [refs]);
+    return recoverPendingRefs(api, attempts.current);
+  }, [api, refs]);
   return (
     <>
       {children}

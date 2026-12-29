@@ -6,6 +6,12 @@ import { resolve } from 'node:path';
 const port = Number(process.env.COLAB_PORT ?? 6430);
 const root = resolve('.sb-composition-' + port);
 const children = [];
+let stopping = false;
+function stop() {
+  stopping = true;
+  for (const child of children) child.kill('SIGTERM');
+}
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, stop);
 for (const [offset, name, color] of [
   [1, 'Ocean', '#075985'],
   [2, 'Forest', '#166534'],
@@ -66,7 +72,7 @@ for (const [offset, name, color] of [
   }
   if (!offset)
     for (const { url } of Object.values(refs)) {
-      for (let i = 0; i < 150; i++) {
+      for (let i = 0; i < 150 && !stopping; i++) {
         if (
           await fetch(url + '/index.json').then(
             (r) => r.ok,
@@ -77,11 +83,19 @@ for (const [offset, name, color] of [
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     }
-  children.push(
-    spawn('pnpm', ['exec', 'storybook', 'dev', '--ci', '--exact-port', '-p', String(port + offset), '-c', dir], {
-      stdio: 'inherit',
-    }),
+  if (stopping) break;
+  // Spawn Storybook directly so SIGTERM reaches the server, not a pnpm wrapper.
+  const child = spawn(
+    resolve('node_modules/.bin/storybook'),
+    ['dev', '--ci', '--exact-port', '-p', String(port + offset), '-c', dir],
+    { stdio: 'inherit' },
   );
+  children.push(child);
+  child.on('exit', () => {
+    if (!stopping) {
+      process.exitCode = 1;
+      stop();
+    }
+  });
 }
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => children.forEach((child) => child.kill(signal)));
-console.log('http://127.0.0.1:' + port + '/?path=/story/colab-collection-composition--collection');
+if (!stopping) console.log('http://127.0.0.1:' + port + '/?path=/story/colab-collection-composition--collection');

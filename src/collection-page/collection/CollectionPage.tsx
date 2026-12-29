@@ -72,7 +72,7 @@ import { styled, useTheme } from 'storybook/theming/emotion';
 
 import { CHROME_HIDDEN_ATTRIBUTE, COLLECTION_CHROME } from '../../chrome-shortcut';
 import { useCanvasGuide } from '../../guidance/use-canvas-guide';
-import { STORY_DRAG_EVENT, STORY_DRAG_TYPE, STORY_REF_DRAG_TYPE } from '../../constants';
+import { STORY_DRAG_EVENT, STORY_DRAG_TYPE, readStoryDrop } from '../../constants';
 import {
   DEFAULT_VIEWPORT_OPTIONS,
   type ViewportOption,
@@ -2056,13 +2056,8 @@ function LoadedPage({
       if (latest.current.readOnly || !carries(event, STORY_DRAG_TYPE)) return;
       event.preventDefault();
       reset();
-      const storyId = event.dataTransfer!.getData(STORY_DRAG_TYPE).trim();
-      if (storyId)
-        void latest.current.dropStory(
-          storyId,
-          { x: event.clientX, y: event.clientY },
-          event.dataTransfer!.getData(STORY_REF_DRAG_TYPE).trim() || undefined,
-        );
+      const story = readStoryDrop(event.dataTransfer!);
+      if (story) void latest.current.dropStory(story.storyId, { x: event.clientX, y: event.clientY }, story.refId);
     };
 
     page.addEventListener('dragover', onDragOver);

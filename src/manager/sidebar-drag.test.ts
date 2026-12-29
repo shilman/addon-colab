@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { STORY_DRAG_TYPE, STORY_REF_DRAG_TYPE } from '../constants';
+import { STORY_DRAG_TYPE, STORY_REF_DRAG_TYPE, readStoryDrop } from '../constants';
 import { DRAGGABLE_MARK, draggableStoryId, installSidebarDrag } from './sidebar-drag';
 
 /** A stand-in for a sidebar row: only `dataset` is read. */
@@ -15,6 +15,16 @@ const entries: Record<string, { type: string; tags?: string[] }> = {
   'odd-collection--story': { type: 'story', tags: ['colab-collection'] },
 };
 const api = { getData: (id: string) => entries[id] };
+
+it('reads local and composed drops and ignores a ref with no story', () => {
+  const values = new Map([[STORY_DRAG_TYPE, ' counter--primary ']]);
+  const data = { getData: (key: string) => values.get(key) ?? '' };
+  expect(readStoryDrop(data)).toEqual({ storyId: 'counter--primary' });
+  values.set(STORY_REF_DRAG_TYPE, ' forest ');
+  expect(readStoryDrop(data)).toEqual({ storyId: 'counter--primary', refId: 'forest' });
+  values.delete(STORY_DRAG_TYPE);
+  expect(readStoryDrop(data)).toBeUndefined();
+});
 
 describe('draggableStoryId', () => {
   it('accepts story rows of this Storybook', () => {

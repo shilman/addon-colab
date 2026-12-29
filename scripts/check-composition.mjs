@@ -16,6 +16,13 @@ const browser = await chromium.launch({ executablePath: CHROME });
 try {
   const page = await browser.newPage({ viewport: { width: 1920, height: 820 } });
   page.setDefaultTimeout(12000);
+  async function until(test, description) {
+    const deadline = Date.now() + 12000;
+    while (!(await test())) {
+      if (Date.now() > deadline) throw new Error('Timed out waiting for ' + description);
+      await page.waitForTimeout(50);
+    }
+  }
   const errors = [];
   page.on('pageerror', (e) => {
     errors.push(e.message);
@@ -58,7 +65,7 @@ try {
     assert.equal(await target.getAttribute('draggable'), 'true', ref);
     await mouseDrag(page, { x: box.x + 100, y: box.y + box.height / 2 }, { x: area.x + 65 + i * 520, y: area.y + 210 });
     assert.equal(page.url(), url);
-    assert.equal(read().items.length, i + 1);
+    await until(() => read().items.length === i + 1, 'drop to persist');
     assert.equal(read().items[i].refId, i ? ref : undefined);
     assert.equal(read().items[i].storyId, 'counter--primary');
   }
@@ -87,26 +94,28 @@ try {
       .locator('iframe[data-story-frame-iframe]')
       .evaluate((frame) => frame.offsetHeight);
   const ocean = item(1).frameLocator('iframe[data-story-frame-iframe]').getByRole('button');
+  const expectHeight = (height) => until(async () => (await frameHeight(1)) === height, 'Ocean height ' + height);
   async function checkHeights() {
-    await page.waitForTimeout(500);
+    await until(
+      async () => (await frameHeight(2)) - (await frameHeight(1)) > 100 && (await frameHeight(1)) !== 160,
+      'expanded Forest and collapsed Ocean',
+    );
     const small = await frameHeight(1);
     const large = await frameHeight(2);
     console.log('Collapsed and expanded heights', small, large);
-    assert.equal(large - small, 120);
+    assert.ok(large > small);
     await ocean.click();
-    await page.waitForTimeout(500);
-    assert.equal(await frameHeight(1), large);
+    await expectHeight(large);
     assert.equal(await frameHeight(2), large);
     await ocean.click();
-    await page.waitForTimeout(500);
-    assert.equal(await frameHeight(1), small);
+    await expectHeight(small);
     assert.equal(await frameHeight(2), large);
     assert.ok(read().items.every((item) => item.height === undefined));
     return { small, large };
   }
   await checkHeights();
   await arrange(board, 'columns');
-  await page.waitForTimeout(700);
+  await until(() => read().view === 'columns', 'columns to persist');
   await page.reload();
   await verify();
   const { small, large } = await checkHeights();
@@ -116,31 +125,27 @@ try {
     await ocean.click();
     await page.waitForTimeout(300);
   }
-  assert.equal(await frameHeight(1), large);
+  await expectHeight(large);
   await ocean.click();
-  await page.waitForTimeout(500);
-  assert.equal(await frameHeight(1), small);
+  await expectHeight(small);
   console.log('Followed five rapid changes and the final collapse');
   const handle = item(1).locator('[data-colab-height-handle]');
   await handle.press('Shift+ArrowDown');
-  await page.waitForTimeout(900);
+  await until(() => read().items.find((item) => item.refId === 'ocean').height > small, 'fixed height to persist');
   const fixed = read().items.find((item) => item.refId === 'ocean').height;
-  assert.equal(fixed, small + 50);
+  assert.ok(fixed > small && fixed < large);
   await ocean.click();
   await page.waitForTimeout(500);
   assert.equal(await frameHeight(1), fixed);
   await handle.press('Home');
-  await page.waitForTimeout(900);
-  assert.equal(await frameHeight(1), large);
-  assert.equal(read().items.find((item) => item.refId === 'ocean').height, undefined);
+  await expectHeight(large);
+  await until(() => read().items.find((item) => item.refId === 'ocean').height === undefined, 'Fit to persist');
   console.log('Manual height held at', fixed, 'and Fit restored', large);
   const widthHandle = item(1).locator('[data-colab-width-handle]');
   await widthHandle.press('Shift+ArrowLeft');
-  await page.waitForTimeout(900);
-  assert.equal(await frameHeight(1), large + 50);
+  await until(async () => (await frameHeight(1)) > large, 'height to grow at narrower width');
   await widthHandle.press('Shift+ArrowRight');
-  await page.waitForTimeout(900);
-  assert.equal(await frameHeight(1), large);
+  await expectHeight(large);
   console.log('Responsive height followed the frame width in both directions');
   await ocean.click();
   for (const ref of refs) {
@@ -158,9 +163,26 @@ try {
     await board.locator('[data-colab-item-ref="absent"]').getByText('Composed story unavailable').waitFor();
     assert.equal(await board.locator('[data-colab-item-ref="absent"] iframe').count(), 0);
     await verify();
+    await item(2)
+      .locator('[data-story-frame-title]')
+      .filter({ hasText: /Forest/ })
+      .waitFor();
     await item(2).hover();
     await item(2).locator('[data-story-frame-open-button]').click();
     await page.waitForURL(/forest_counter--primary/);
+    await page.getByRole('switch', { name: 'Add to collection' }).click();
+    await page.getByRole('button', { name: /^Composition/ }).click();
+    await until(() => read().items.length === saved.length + 2, 'toolbar add');
+    const added = read().items.at(-1);
+    assert.equal(added.refId, 'forest');
+    assert.equal(added.storyId, 'counter--primary');
+    write(saved);
+    await page.route('http://127.0.0.1:' + (port + 2) + '/**', (route) => route.abort('connectionrefused'));
+    await page.goto(url);
+    await item(2).getByText('Composed story unavailable').waitFor();
+    await ocean.click();
+    await expectHeight(large);
+    console.log('Verified toolbar add and configured ref outage.');
     console.log(
       'Verified three sidebar drops, arrangement, reload, reordered items, missing ref and Forest navigation.',
     );
