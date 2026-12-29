@@ -5,17 +5,14 @@ import { stableMeasurement } from './frame-size';
 export function watchComposedHeight(frame: HTMLIFrameElement, commit: (height: number) => void) {
   const origin = new URL(frame.src).origin;
   let latest: number | null = null;
-  let lastChange = -Infinity;
-  let consecutive = 0;
+  let applied: number | undefined;
+  let previousViewport: number | undefined;
+  let feedback = 0;
   const measurement = stableMeasurement(
     () => latest,
     (height) => {
-      // A viewport-sized story plus padding can grow on every iframe resize.
-      // Stop following a burst until the story settles or the user interacts later.
-      const now = performance.now();
-      consecutive = now - lastChange < 500 ? consecutive + 1 : 1;
-      lastChange = now;
-      if (consecutive <= 4) commit(height);
+      applied = height;
+      commit(height);
     },
   );
   function receive(event: MessageEvent) {
@@ -29,7 +26,17 @@ export function watchComposedHeight(frame: HTMLIFrameElement, commit: (height: n
       }
     }
     if (data?.context !== 'iframe.resize' || !Number.isFinite(data.height) || data.height <= 0) return;
-    latest = Math.min(MAX_STORY_HEIGHT, Math.max(MIN_STORY_HEIGHT, Math.ceil(data.height)));
+    // Only a change in the iframe viewport to our last applied height can
+    // be resize feedback. A click can change content at any frequency.
+    const viewport = frame.clientHeight;
+    const echo = viewport === applied && viewport !== previousViewport;
+    previousViewport = viewport;
+    const next = Math.min(MAX_STORY_HEIGHT, Math.max(MIN_STORY_HEIGHT, Math.ceil(data.height)));
+    feedback = echo && next !== applied ? feedback + 1 : 0;
+    // A 100vh story plus padding can keep growing on every resize.
+    // Ignore the feedback, leaving the next independent change eligible.
+    if (feedback >= 4) return;
+    latest = next;
     measurement.sample();
   }
   const request = () => frame.contentWindow?.postMessage(JSON.stringify({ context: 'iframe.resize.request' }), origin);

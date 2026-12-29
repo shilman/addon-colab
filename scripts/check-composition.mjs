@@ -22,9 +22,29 @@ try {
     console.error(e.message);
   });
   const url = 'http://127.0.0.1:' + port + '/?path=/story/colab-collection-composition--collection';
+  // Hold the first Forest index until Storybook rechecks it. A stuck
+  // discovery must recover without a reload, even on an empty collection.
+  const forestIndex = 'http://127.0.0.1:' + (port + 2) + '/index.json';
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    forestIndex,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
   await page.goto(url);
   const board = page.frameLocator('#storybook-preview-iframe');
-  await page.locator('[data-ref-id="forest"][data-item-id="counter"]').waitFor();
+  try {
+    await page.locator('[data-ref-id="forest"][data-item-id="counter"]').waitFor();
+  } finally {
+    release();
+  }
+  console.log('Recovered Forest while the first index request was still pending');
   const area = await board.locator('[data-colab-canvas]').boundingBox();
   const refs = ['storybook_internal', 'ocean', 'forest'];
   const names = ['Host', 'Ocean', 'Forest'];
@@ -90,6 +110,17 @@ try {
   await page.reload();
   await verify();
   const { small, large } = await checkHeights();
+  // Five clicks within the old feedback guard's 500ms window used to
+  // leave the frame collapsed after the fifth click.
+  for (let i = 0; i < 5; i++) {
+    await ocean.click();
+    await page.waitForTimeout(300);
+  }
+  assert.equal(await frameHeight(1), large);
+  await ocean.click();
+  await page.waitForTimeout(500);
+  assert.equal(await frameHeight(1), small);
+  console.log('Followed five rapid changes and the final collapse');
   const handle = item(1).locator('[data-colab-height-handle]');
   await handle.press('Shift+ArrowDown');
   await page.waitForTimeout(900);

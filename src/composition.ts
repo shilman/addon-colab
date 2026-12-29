@@ -37,3 +37,26 @@ export function resolveRef(
   });
   return { ...target, story: { title: entry.title, name: entry.name, ...hrefs } };
 }
+
+// Storybook can lose a ref index while rebuilding sidebar filters during startup.
+// Give initial discovery time to finish, then recheck unresolved public refs
+// sequentially. Never retry a failed/authenticated ref or replace a loaded one.
+export function recoverPendingRefs(api: Pick<API, 'getRefs' | 'checkRef'>) {
+  let disposed = false;
+  const timer = setTimeout(async () => {
+    for (const id of Object.keys(api.getRefs())) {
+      if (disposed) return;
+      const ref = api.getRefs()[id];
+      if (ref?.type !== 'server-checked' || ref.index || ref.indexError) continue;
+      try {
+        await api.checkRef(ref);
+      } catch {
+        // Keep other projects usable if this ref is unavailable.
+      }
+    }
+  }, 1500);
+  return () => {
+    disposed = true;
+    clearTimeout(timer);
+  };
+}
