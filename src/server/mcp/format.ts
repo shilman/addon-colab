@@ -5,6 +5,7 @@
  * snippet, text, role/name) and says who spoke last. Pure functions; no Node or Storybook imports.
  */
 import { isCollectionEntry } from '../../collection-entry';
+import { isLocalItem } from '../../collection-file';
 import type {
   Anchor,
   Author,
@@ -174,13 +175,13 @@ const inCollection = (collection: CollectionFile, itemId: string) =>
   collection.items.some((item) => item.id === itemId);
 
 function summarizeStory(item: CollectionFile['items'][number], context: FormatContext): StorySummary {
-  const story = item.refId ? undefined : context.lookup(item.storyId);
+  const story = isLocalItem(item) ? context.lookup(item.storyId) : undefined;
   return {
     itemId: item.id,
     storyId: item.storyId,
     ...(item.refId ? { refId: item.refId } : {}),
     ...(story ? { title: story.title, storyName: story.name, storyFile: story.importPath } : {}),
-    ...(!item.refId && !story && context.indexAvailable !== false ? { missing: true as const } : {}),
+    ...(isLocalItem(item) && !story && context.indexAvailable !== false ? { missing: true as const } : {}),
     ...(item.note ? { note: item.note } : {}),
     ...(item.viewport ? { viewport: viewportValue(item.viewport) } : {}),
     ...(item.position ? { position: { x: item.position.x, y: item.position.y } } : {}),

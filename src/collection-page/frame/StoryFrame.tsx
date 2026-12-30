@@ -17,6 +17,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { addons } from 'storybook/preview-api';
+import { itemStoryKey, type StoryIdentity } from '../../collection-file';
 import { REQUEST_REF, RESOLVED_REF, REFS_CHANGED, type ResolvedRef } from '../../composition';
 import { storyTitle, storyTitleFromId } from './story-title';
 import { StoryFrameView } from './StoryFrameView';
@@ -47,13 +48,11 @@ export function storyBodyHeight(height: number | undefined, measured: number | u
   return Math.max(MIN_BODY_HEIGHT, height ?? measured ?? PLACEHOLDER_HEIGHT);
 }
 
-interface StoryFrameProps {
+interface StoryFrameProps extends StoryIdentity {
   itemId?: string;
-  refId?: string;
   requireReal?: boolean;
   activeComment?: boolean;
   parkOverview?: boolean;
-  storyId: string;
   /** Width of the story in CSS pixels. */
   width: number;
   /** Fixed height; the story scrolls inside it. Without it the frame follows the story's height. */
@@ -152,20 +151,23 @@ function lookupStory(storyId: string): IndexEntry | undefined {
 }
 
 /** The titles a frame shows for a story: from `story` or the preview's index, else made from the id. */
-export function storyFrameTitles(storyId: string, story?: { title: string; name: string }, refId?: string) {
-  if (refId) {
-    const titles = story ? storyTitle(story) : storyTitleFromId(storyId);
-    return { short: refId + ' · ' + titles.short, full: refId + ' · ' + titles.full };
-  }
-  const entry = story ?? lookupStory(storyId);
-  return entry ? storyTitle(entry) : storyTitleFromId(storyId);
+export function storyFrameTitles(
+  { storyId, refId }: StoryIdentity,
+  story?: { title: string; name: string },
+  refTitle?: string,
+) {
+  const entry = story ?? (refId ? undefined : lookupStory(storyId));
+  const titles = entry ? storyTitle(entry) : storyTitleFromId(storyId);
+  if (!refId) return titles;
+  const prefix = (refTitle || refId) + ' · ';
+  return { short: prefix + titles.short, full: prefix + titles.full };
 }
 
 const SCROLL_STYLE_ID = 'colab-story-frame-scroll';
 
 export function StoryFrame(props: StoryFrameProps) {
   return props.refId ? (
-    <ComposedFrame key={JSON.stringify([props.refId, props.storyId])} {...props} refId={props.refId} />
+    <ComposedFrame key={itemStoryKey(props)} {...props} refId={props.refId} />
   ) : (
     <LocalFrame {...props} />
   );
@@ -236,7 +238,7 @@ function ComposedFrame({
       },
     });
   }, [src, storyId, refId]);
-  const titles = storyFrameTitles(storyId, story, result?.refTitle || refId);
+  const titles = storyFrameTitles({ storyId, refId }, story, result?.refTitle);
   const displayStatus: FrameStatus =
     result && !result.pending && !story
       ? { kind: 'error', message: 'Composed story unavailable', detail: refId + ' / ' + storyId }
@@ -749,7 +751,7 @@ function LocalFrame({
 
   const retry = useCallback(() => setBoot((value) => value + 1), []);
 
-  const titles = storyFrameTitles(storyId, story);
+  const titles = storyFrameTitles({ storyId }, story);
   const bodyHeight = storyBodyHeight(height, measured ?? photo?.height ?? estimatedHeight ?? measurement?.height);
   const ready = status.kind === 'ready';
   useLayoutEffect(() => {

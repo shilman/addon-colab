@@ -27,6 +27,8 @@ import {
   createId,
   elementTargetSchema,
   itemNoteSchema,
+  isLocalItem,
+  localStoryIds,
   messageBodySchema,
   positionSchema,
   sectionNameSchema,
@@ -297,7 +299,7 @@ export function createColabMcpServer({
       }
       if (id !== undefined) {
         const item = (await store.get({ id })).items.find(
-          (candidate) => !candidate.refId && candidate.storyId === storyId,
+          (candidate) => isLocalItem(candidate) && candidate.storyId === storyId,
         );
         if (!item) {
           throw new ToolInputError(
@@ -330,9 +332,7 @@ export function createColabMcpServer({
     const storyId = anchoredStoryId(thread.anchor);
     const selector = thread.anchor.type === 'element' ? thread.anchor.target.selector : undefined;
     if (storyId !== undefined) activity?.flash([storyId], 'Commenting', selector);
-    activity?.commented(
-      storyId === undefined ? collection.items.filter((item) => !item.refId).map((item) => item.storyId) : [storyId],
-    );
+    activity?.commented(storyId === undefined ? localStoryIds(collection.items) : [storyId]);
   };
   const threadResult = async (thread: CollectionFile['threads'][number], collection: CollectionFile) => ({
     ...summarizeThread(thread, collection, (await readIndex()).lookup, matchOf),
@@ -490,7 +490,7 @@ export function createColabMcpServer({
         const checked = checkStories(input, index, toViewport);
         const current = await store.get({ id });
         const { items, sections } = placeInSections(checked, current.sections);
-        const existing = new Set(current.items.filter((item) => !item.refId).map((item) => item.storyId));
+        const existing = new Set(localStoryIds(current.items));
         const { collection: collection, items: added } = await store.addItems({
           collectionId: id,
           items,
@@ -1089,7 +1089,7 @@ function anchorOnStory(
   item: { id: string; storyId: string; refId?: string },
   lookup: StoryLookup,
 ): StoryAnchor {
-  if (item.refId) throw new ToolInputError('Comments on composed stories are unavailable');
+  if (!isLocalItem(item)) throw new ToolInputError('Comments on composed stories are unavailable');
   if (input.storyId !== undefined && input.storyId !== item.storyId) {
     throw new ToolInputError(
       `anchor.storyId "${input.storyId}" does not match item "${item.id}", which shows "${item.storyId}"`,

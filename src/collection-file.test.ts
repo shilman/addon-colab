@@ -13,6 +13,8 @@ import {
   createId,
   fillThreadTarget,
   isBareTarget,
+  itemStoryKey,
+  localStoryIds,
   isCollectionId,
   moveStoryItem,
   parseCollectionFile,
@@ -632,6 +634,12 @@ describe('viewports in the file', () => {
       { id: 'green', storyId, refId: 'forest' },
       { id: 'local', storyId },
       { id: 'blue', storyId, refId: 'ocean' },
+    ]);
+    expect(localStoryIds(sorted.items)).toEqual([storyId]);
+    expect(sorted.items.map(itemStoryKey)).toEqual([
+      '["forest","counter--primary"]',
+      storyId,
+      '["ocean","counter--primary"]',
     ]);
     expect(storyInCollection(sorted, storyId)?.itemIds).toEqual(['local']);
     expect(validateCollectionFile({ ...sorted, items: [{ id: 'bad', storyId, refId: ' ' }] }).ok).toBe(false);
