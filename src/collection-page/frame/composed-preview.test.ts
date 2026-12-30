@@ -75,6 +75,31 @@ it('bounds viewport feedback and accepts new content after it settles', () => {
   stop();
 });
 
+it('keeps accepting independent increases after the viewport has settled', () => {
+  const { send, commit, stop, frame } = setup();
+  const heights = [149, 181, 213, 245, 277];
+  for (const height of heights) {
+    send({ context: 'iframe.resize', height });
+    vi.advanceTimersByTime(180);
+    frame.clientHeight = height;
+    vi.advanceTimersByTime(500);
+  }
+  expect(commit.mock.calls.flat()).toEqual(heights);
+  stop();
+});
+
+it('accepts alternating heights with only one report per change', () => {
+  const { send, commit, stop, frame } = setup();
+  const heights = [149, 269, 149, 269, 149];
+  for (const height of heights) {
+    send({ context: 'iframe.resize', height });
+    vi.advanceTimersByTime(180);
+    frame.clientHeight = height;
+  }
+  expect(commit.mock.calls.flat()).toEqual(heights);
+  stop();
+});
+
 it('follows rapid interaction even when the final height repeats a previous one', () => {
   const { send, commit, stop, frame } = setup();
   for (const height of [269, 149, 269, 149, 269]) {

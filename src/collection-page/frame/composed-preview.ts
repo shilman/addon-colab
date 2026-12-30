@@ -30,12 +30,14 @@ export function watchComposedPreview(
   }
   let latest: number | null = null;
   let applied: number | undefined;
+  let appliedAt = 0;
   let previousViewport: number | undefined;
-  let feedback = 0;
+  let growth = 0;
   const measurement = stableMeasurement(
     () => latest,
     (height) => {
       applied = height;
+      appliedAt = performance.now();
       onHeight(height);
     },
   );
@@ -62,16 +64,16 @@ export function watchComposedPreview(
       return;
     }
     if (data?.context !== 'iframe.resize' || !Number.isFinite(data.height) || data.height <= 0) return;
-    // Only a change in the iframe viewport to our last applied height can
-    // be resize feedback. A click can change content at any frequency.
+    // Storybook reports a viewport resize on an animation frame. Allow a few
+    // frames for layout and delivery, then treat later growth as independent.
     const viewport = frame.clientHeight;
-    const echo = viewport === applied && viewport !== previousViewport;
+    const echo = viewport === applied && viewport !== previousViewport && performance.now() - appliedAt < 150;
     previousViewport = viewport;
     const next = Math.min(MAX_STORY_HEIGHT, Math.max(MIN_STORY_HEIGHT, Math.ceil(data.height)));
-    feedback = echo && next !== applied ? feedback + 1 : 0;
-    // A 100vh story plus padding can keep growing on every resize.
-    // Ignore the feedback, leaving the next independent change eligible.
-    if (feedback >= 4) return;
+    // A 100vh story plus padding can grow on every resize. Only count
+    // consecutive growth: Storybook may send just one report per toggle.
+    growth = echo && next > viewport ? growth + 1 : 0;
+    if (growth >= 4) return;
     latest = next;
     measurement.sample();
   }

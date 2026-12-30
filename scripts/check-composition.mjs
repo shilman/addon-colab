@@ -108,11 +108,40 @@ try {
   await item(2).locator('[data-colab-paint="ready"]').waitFor();
   await item(2).frameLocator('iframe[data-story-frame-iframe]').getByText('Forest · 0').waitFor();
   assert.equal(await item(1).locator('[data-colab-paint]').getAttribute('data-colab-paint'), 'pending');
+  const progress = board.locator('[data-colab-progress]');
+  await until(
+    async () => (await progress.getAttribute('aria-valuetext')) === '2 of 3 previews ready',
+    'visible composed previews to count toward progress',
+  );
+  // A preview can report a missing story even when its index still lists it.
+  await oceanFrame.locator('body').evaluate(() => {
+    window.parent.postMessage(
+      JSON.stringify({
+        key: 'storybook-channel',
+        refId: 'ocean',
+        event: { type: 'storyMissing', args: ['counter--primary'] },
+      }),
+      new URL(document.referrer).origin,
+    );
+  });
+  await item(1).locator('[data-story-frame-missing]').waitFor();
+  await item(1).locator('[data-colab-in-view][data-colab-paint="error"]').waitFor();
+  await progress.waitFor({ state: 'hidden' });
   await oceanFrame.locator('body').evaluate(() => {
     sessionStorage.counterReleased = 'yes';
     window.__releaseCounter();
   });
   await item(1).locator('[data-colab-paint="ready"]').waitFor();
+  await progress.waitFor({ state: 'hidden' });
+  const grip = item(1).getByRole('button', { name: /^Move / });
+  const [x, y] = (await item(1).getAttribute('data-colab-position')).split(',').map(Number);
+  await grip.press('ArrowRight');
+  await until(
+    () => read().items.find((entry) => entry.refId === 'ocean').position?.x === x + 10,
+    'keyboard move to persist',
+  );
+  assert.equal(await item(1).getAttribute('data-colab-position'), [x + 10, y].join(','));
+  console.log('Verified visible preview progress and keyboard movement');
   console.log('Waited for Ocean to render independently of iframe load and Forest');
   await verify();
   const frameHeight = (i) =>

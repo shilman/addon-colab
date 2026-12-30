@@ -186,8 +186,11 @@ function ComposedFrame({
   onSelect,
   selected,
   controls,
+  headerStart,
   headerActions,
 }: StoryFrameProps & { refId: string }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { visible } = useNearViewport(rootRef);
   const [result, setResult] = useState<ResolvedRef>();
   const [status, setStatus] = useState<FrameStatus>({ kind: 'loading' });
   useEffect(() => {
@@ -239,7 +242,13 @@ function ComposedFrame({
       ? { kind: 'error', message: 'Composed story unavailable', detail: refId + ' / ' + storyId }
       : status;
   return (
-    <div data-colab-paint={displayStatus.kind === 'loading' ? 'pending' : displayStatus.kind}>
+    <div
+      ref={rootRef}
+      data-colab-in-view={visible ? '' : undefined}
+      data-colab-paint={
+        displayStatus.kind === 'loading' ? 'pending' : displayStatus.kind === 'ready' ? 'ready' : 'error'
+      }
+    >
       <StoryFrameView
         storyId={storyId}
         title={titles.short}
@@ -255,6 +264,7 @@ function ComposedFrame({
         onSelect={onSelect}
         selected={selected}
         controls={controls}
+        headerStart={headerStart}
         headerActions={headerActions}
       >
         {story && (
